@@ -1,1 +1,1320 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Explorateur Cartographique & Photosphères 360°</title>
 
+  <!-- Police Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet 1.9.4 -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Pannellum 2.5.6 (Visionneuse 360° WebGL) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.css" />
+  <script src="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #0b1120;
+      color: #f8fafc;
+    }
+
+    /* Fond des cartes Leaflet */
+    .leaflet-container {
+      background: #0f172a;
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* Panneaux flottants style SIG sombre */
+    .gis-panel {
+      background: rgba(15, 23, 42, 0.9);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.65);
+    }
+
+    /* Marqueurs personnalisés numérotés avec pulsation */
+    .custom-marker-wrapper {
+      background: transparent;
+      border: none;
+    }
+
+    .sphere-pin {
+      position: relative;
+      width: 36px;
+      height: 36px;
+      border-radius: 9999px;
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      color: #0f172a;
+      font-weight: 700;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+      cursor: pointer;
+      transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+    }
+
+    .sphere-pin:hover {
+      transform: scale(1.14);
+      box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.28), 0 6px 18px rgba(0, 0, 0, 0.65);
+    }
+
+    .sphere-pin::after {
+      content: '';
+      position: absolute;
+      inset: -6px;
+      border-radius: 9999px;
+      border: 2px solid rgba(245, 158, 11, 0.65);
+      animation: pinPulse 2.2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+      pointer-events: none;
+    }
+
+    .sphere-pin.calibrating {
+      background: linear-gradient(135deg, #06b6d4, #0284c7);
+      color: #ffffff;
+      cursor: grab;
+    }
+
+    .sphere-pin.calibrating:active {
+      cursor: grabbing;
+    }
+
+    .sphere-pin.calibrating::after {
+      border-color: rgba(6, 182, 212, 0.8);
+    }
+
+    @keyframes pinPulse {
+      0% {
+        transform: scale(0.92);
+        opacity: 0.85;
+      }
+      70% {
+        transform: scale(1.45);
+        opacity: 0;
+      }
+      100% {
+        transform: scale(1.45);
+        opacity: 0;
+      }
+    }
+
+    /* Info-bulle Leaflet personnalisée */
+    .leaflet-tooltip.gis-tooltip {
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #f8fafc;
+      border-radius: 10px;
+      padding: 6px 10px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+    .leaflet-tooltip-top.gis-tooltip::before {
+      border-top-color: rgba(15, 23, 42, 0.95);
+    }
+
+    /* Curseur d'opacité personnalisé */
+    input[type='range'].gis-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, #f59e0b 0%, #06b6d4 100%);
+      outline: none;
+    }
+    input[type='range'].gis-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 2px solid #06b6d4;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    }
+    input[type='range'].gis-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 2px solid #06b6d4;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Contrôles Leaflet en thème sombre */
+    .leaflet-control-zoom a {
+      background-color: rgba(15, 23, 42, 0.9) !important;
+      color: #f8fafc !important;
+      border-color: rgba(148, 163, 184, 0.25) !important;
+    }
+    .leaflet-control-zoom a:hover {
+      background-color: rgba(30, 41, 59, 0.98) !important;
+      color: #38bdf8 !important;
+    }
+    .leaflet-control-scale-line {
+      background: rgba(15, 23, 42, 0.85) !important;
+      color: #e2e8f0 !important;
+      border-color: rgba(148, 163, 184, 0.5) !important;
+      border-radius: 4px;
+    }
+
+    /* Ajustement Pannellum */
+    #pannellum-container {
+      width: 100%;
+      height: 100%;
+      background: #020617;
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden select-none">
+
+  <!-- ==================== BARRE SUPÉRIEURE ==================== -->
+  <header class="gis-panel z-[1000] px-3 py-2.5 sm:px-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/60">
+    <!-- Titre / Identité -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-cyan-500 flex items-center justify-center shrink-0 shadow-lg">
+        <svg class="w-5 h-5 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M2 12h20"></path>
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+        </svg>
+      </div>
+      <div class="truncate">
+        <h1 class="text-sm sm:text-base font-bold text-white leading-tight truncate">
+          Cartographie & Photosphères 360°
+        </h1>
+        <p class="text-[11px] text-slate-400 truncate">
+          Risque torrentiel • Relief LiDAR HD • 3 points 360°
+        </p>
+      </div>
+    </div>
+
+    <!-- Sélecteur de mode de carte (Mode A / Mode B) -->
+    <div class="flex items-center bg-slate-950/80 p-1 rounded-xl border border-slate-700/70">
+      <button id="btn-mode-project" type="button"
+        class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-cyan-500 text-slate-950 shadow">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+          <polyline points="2 17 12 22 22 17"></polyline>
+          <polyline points="2 12 12 17 22 12"></polyline>
+        </svg>
+        <span>Cartes projet (Superposition)</span>
+      </button>
+      <button id="btn-mode-gps" type="button"
+        class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-slate-300 hover:text-white">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+          <circle cx="12" cy="10" r="3"></circle>
+        </svg>
+        <span>Carte GPS réelle</span>
+      </button>
+    </div>
+
+    <!-- Bouton panneau latéral sur mobile -->
+    <button id="btn-toggle-sidebar" type="button"
+      class="lg:hidden px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 flex items-center gap-1.5">
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="3" y1="12" x2="21" y2="12"></line>
+        <line x1="3" y1="18" x2="21" y2="18"></line>
+      </svg>
+      <span>Points & Couches</span>
+    </button>
+  </header>
+
+  <!-- ==================== BANDEAU MODE CALIBRATION (Mode A) ==================== -->
+  <div id="calibration-banner" class="hidden z-[950] bg-cyan-950/95 border-b border-cyan-500/50 px-4 py-2 text-xs sm:text-sm text-cyan-100 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-2">
+      <span class="inline-block w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse"></span>
+      <span><strong>Mode calibration actif :</strong> déplacez les points 1, 2, 3 sur leur emplacement exact. Sauvegarde automatique locale.</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="btn-copy-calibration" type="button"
+        class="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition flex items-center gap-1.5">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+        </svg>
+        Copier les coordonnées JS
+      </button>
+      <button id="btn-reset-calibration" type="button"
+        class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs font-medium transition">
+        Réinitialiser
+      </button>
+      <button id="btn-exit-calibration" type="button"
+        class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 text-xs font-semibold transition">
+        Terminer
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== ZONE PRINCIPALE (CARTES + PANNEAU FLOTTANT) ==================== -->
+  <main class="relative flex-1 w-full overflow-hidden">
+
+    <!-- Conteneur Mode A : Cartes Projet (L.CRS.Simple) -->
+    <div id="map-project" class="absolute inset-0 w-full h-full z-10"></div>
+
+    <!-- Conteneur Mode B : Carte GPS Réelle -->
+    <div id="map-gps" class="absolute inset-0 w-full h-full z-10 hidden"></div>
+
+    <!-- Indicateur de chargement des cartes projet -->
+    <div id="map-loader" class="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/85 backdrop-blur-sm">
+      <div class="w-10 h-10 border-4 border-cyan-500/30 border-t-cyan-400 rounded-full animate-spin mb-3"></div>
+      <p class="text-sm font-medium text-slate-200">Chargement des cartes haute résolution…</p>
+      <p class="text-xs text-slate-400 mt-1">Risque torrentiel Satellite &amp; Relief LiDAR HD</p>
+    </div>
+
+    <!-- ==================== PANNEAU LATÉRAL FLOTTANT (Contrôles & Points) ==================== -->
+    <aside id="sidebar-panel"
+      class="gis-panel fixed lg:absolute top-16 lg:top-4 right-3 lg:right-4 bottom-4 lg:bottom-auto lg:max-h-[calc(100%-2rem)] w-[calc(100%-1.5rem)] max-w-xs z-[900] rounded-2xl p-4 flex flex-col gap-4 overflow-y-auto transition-transform duration-200 translate-x-[120%] lg:translate-x-0">
+
+      <!-- Section Contrôles Mode A (Superposition) -->
+      <section id="controls-project" class="flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Couches cartographiques</h2>
+          <button id="btn-fit-project" type="button" title="Recentrer la carte"
+            class="text-[11px] text-cyan-400 hover:text-cyan-300 font-medium flex items-center gap-1">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="15 3 21 3 21 9"></polyline>
+              <polyline points="9 21 3 21 3 15"></polyline>
+              <line x1="21" y1="3" x2="14" y2="10"></line>
+              <line x1="3" y1="21" x2="10" y2="14"></line>
+            </svg>
+            Ajuster
+          </button>
+        </div>
+
+        <!-- Boutons rapides -->
+        <div class="grid grid-cols-3 gap-1.5">
+          <button id="btn-layer-torrentiel" type="button"
+            class="layer-preset-btn px-2 py-2 rounded-xl text-[11px] font-semibold border transition text-center bg-amber-500/20 border-amber-400/70 text-amber-200">
+            Risque torrentiel
+          </button>
+          <button id="btn-layer-blend" type="button"
+            class="layer-preset-btn px-2 py-2 rounded-xl text-[11px] font-semibold border transition text-center bg-slate-800/70 border-slate-700 text-slate-300 hover:border-slate-500">
+            Superposition
+          </button>
+          <button id="btn-layer-lidar" type="button"
+            class="layer-preset-btn px-2 py-2 rounded-xl text-[11px] font-semibold border transition text-center bg-slate-800/70 border-slate-700 text-slate-300 hover:border-slate-500">
+            Relief LiDAR HD
+          </button>
+        </div>
+
+        <!-- Curseur d'opacité LiDAR -->
+        <div class="bg-slate-900/80 rounded-xl p-3 border border-slate-800">
+          <div class="flex items-center justify-between text-xs mb-2">
+            <span class="text-slate-300 font-medium">Opacité LiDAR HD</span>
+            <span id="opacity-value" class="font-mono font-bold text-cyan-400">0%</span>
+          </div>
+          <input id="slider-opacity" type="range" min="0" max="100" value="0" class="gis-slider w-full" />
+          <div class="flex justify-between text-[10px] text-slate-500 mt-1">
+            <span>Satellite</span>
+            <span>50/50</span>
+            <span>LiDAR HD</span>
+          </div>
+        </div>
+
+        <!-- Bouton Calibration -->
+        <button id="btn-toggle-calibration" type="button"
+          class="w-full py-2.5 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-600/80 text-xs font-semibold text-slate-100 flex items-center justify-center gap-2 transition">
+          <svg class="w-4 h-4 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 2v4M12 18v4M2 12h4M18 12h4"></path>
+          </svg>
+          <span>Calibrer les points</span>
+        </button>
+      </section>
+
+      <!-- Section Contrôles Mode B (GPS) -->
+      <section id="controls-gps" class="hidden flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Fond de carte GPS</h2>
+          <button id="btn-fit-gps" type="button"
+            class="text-[11px] text-cyan-400 hover:text-cyan-300 font-medium">
+            Recentrer
+          </button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-gps-satellite" type="button"
+            class="px-3 py-2 rounded-xl text-xs font-semibold border transition bg-cyan-500/20 border-cyan-400 text-cyan-200">
+            Satellite (Esri)
+          </button>
+          <button id="btn-gps-osm" type="button"
+            class="px-3 py-2 rounded-xl text-xs font-semibold border transition bg-slate-800/70 border-slate-700 text-slate-300 hover:border-slate-500">
+            OpenStreetMap
+          </button>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl p-2.5 border border-slate-800 text-[11px] text-slate-300 flex items-center justify-between">
+          <span class="text-slate-400">Curseur GPS :</span>
+          <span id="gps-cursor-coords" class="font-mono text-cyan-300">44.86810, 6.60251</span>
+        </div>
+      </section>
+
+      <hr class="border-slate-800" />
+
+      <!-- Liste d'accès rapide aux 3 Photosphères -->
+      <section class="flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Photosphères 360° (3)</h2>
+          <span class="text-[10px] text-slate-500">Cliquer pour ouvrir</span>
+        </div>
+        <div id="points-list" class="flex flex-col gap-2">
+          <!-- Généré dynamiquement en JS -->
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- ==================== MODALE VISIONNEUSE 360° (PANNELLUM) ==================== -->
+  <div id="sphere-modal" class="fixed inset-0 z-[2000] hidden items-center justify-center bg-slate-950/85 backdrop-blur-md p-2 sm:p-5">
+    <div class="gis-panel w-full h-full max-w-6xl max-h-[92vh] rounded-2xl overflow-hidden flex flex-col border border-slate-700/80 shadow-2xl">
+
+      <!-- En-tête de la modale -->
+      <div class="px-4 py-3 bg-slate-900/95 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-3 min-w-0">
+          <span id="modal-point-badge"
+            class="w-8 h-8 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 text-slate-950 font-bold text-sm flex items-center justify-center shrink-0">
+            1
+          </span>
+          <div class="min-w-0">
+            <h3 id="modal-point-title" class="text-sm sm:text-base font-bold text-white truncate">Point 1 — Nord</h3>
+            <div class="flex items-center gap-2 text-xs text-slate-400">
+              <span id="modal-point-coords" class="font-mono">44.868375, 6.602600</span>
+              <button id="btn-copy-coords" type="button" title="Copier les coordonnées GPS"
+                class="text-cyan-400 hover:text-cyan-300 flex items-center gap-1 transition">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span class="hidden sm:inline">Copier</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Navigation Précédent / Suivant / Fermer -->
+        <div class="flex items-center gap-1.5">
+          <button id="btn-prev-point" type="button" title="Point précédent"
+            class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+          <button id="btn-next-point" type="button" title="Point suivant"
+            class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </button>
+          <button id="btn-close-modal" type="button" title="Fermer"
+            class="ml-1 p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Corps de la modale (Visionneuse Pannellum OU Fallback intelligent) -->
+      <div class="relative flex-1 bg-slate-950 overflow-hidden">
+
+        <!-- Conteneur Pannellum WebGL -->
+        <div id="pannellum-container" class="hidden"></div>
+
+        <!-- Chargement 360° -->
+        <div id="sphere-loading" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-950 z-10">
+          <div class="w-9 h-9 border-4 border-amber-500/30 border-t-amber-400 rounded-full animate-spin mb-3"></div>
+          <p class="text-sm text-slate-300 font-medium">Vérification de la photosphère 360°…</p>
+        </div>
+
+        <!-- Interface de repli (Fallback si sphereX.jpg absent sur GitHub) -->
+        <div id="sphere-fallback" class="hidden absolute inset-0 overflow-y-auto p-5 sm:p-8 flex items-center justify-center bg-gradient-to-b from-slate-900 to-slate-950">
+          <div class="max-w-lg w-full flex flex-col items-center text-center gap-5">
+            <div class="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-400">
+              <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="10"></circle>
+                <ellipse cx="12" cy="12" rx="10" ry="4"></ellipse>
+                <line x1="12" y1="2" x2="12" y2="22"></line>
+              </svg>
+            </div>
+
+            <div>
+              <h4 class="text-lg font-bold text-white">Photosphère 360° prête à être consultée</h4>
+              <p class="text-xs sm:text-sm text-slate-400 mt-1.5 leading-relaxed">
+                Les liens de partage Google Photos ne peuvent pas être chargés directement dans un moteur 3D WebGL (restriction de sécurité CORS). Vous pouvez ouvrir la vue directement sur Google Photos ou charger le fichier JPEG local ci-dessous.
+              </p>
+            </div>
+
+            <!-- Bouton principal Google Photos -->
+            <a id="fallback-google-link" href="#" target="_blank" rel="noopener noreferrer"
+              class="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2">
+              <span>Ouvrir la vue 360° sur Google Photos ↗</span>
+            </a>
+
+            <!-- Zone Glisser-Déposer / Sélecteur local -->
+            <label id="drop-zone" for="local-sphere-input"
+              class="w-full cursor-pointer rounded-2xl border-2 border-dashed border-slate-700 hover:border-cyan-400 bg-slate-900/70 hover:bg-slate-800/70 p-5 transition flex flex-col items-center gap-2">
+              <svg class="w-7 h-7 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              <span class="text-sm font-semibold text-cyan-300">
+                Tester en 360° intégré : charger votre fichier .jpg local
+              </span>
+              <span class="text-[11px] text-slate-400">
+                Glissez-déposez la photosphère du Pixel 7 ici ou cliquez pour parcourir
+              </span>
+            </label>
+
+            <!-- Note technique GitHub -->
+            <div class="w-full rounded-xl bg-slate-900/90 border border-slate-800 p-3 text-left text-[11px] text-slate-400 leading-relaxed">
+              <strong class="text-slate-200">Pour activer l'affichage 360° automatique pour tous les visiteurs :</strong>
+              ajoutez le fichier <code id="expected-filename" class="px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono">sphere1.jpg</code> dans votre dépôt GitHub <span class="font-mono text-slate-300">sbrum05/sb</span> (branche <span class="font-mono">main</span>).
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pied de modale (affiché quand Pannellum est actif) -->
+      <div id="modal-footer" class="hidden px-4 py-2.5 bg-slate-900/95 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="text-slate-400">Navigation : cliquer-glisser pour pivoter • molette pour zoomer</span>
+        <div class="flex items-center gap-2">
+          <button id="btn-change-local-file" type="button"
+            class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium transition">
+            Changer de fichier local
+          </button>
+          <a id="footer-google-link" href="#" target="_blank" rel="noopener noreferrer"
+            class="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-semibold transition">
+            Ouvrir sur Google Photos ↗
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Input fichier caché partagé -->
+  <input id="local-sphere-input" type="file" accept="image/jpeg,image/jpg,image/png" class="hidden" />
+
+  <!-- ==================== NOTIFICATION TOAST ==================== -->
+  <div id="toast"
+    class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[3000] px-4 py-2.5 rounded-xl bg-slate-900/95 border border-cyan-500/50 text-slate-100 text-xs sm:text-sm font-medium shadow-2xl opacity-0 pointer-events-none transition-opacity duration-200">
+  </div>
+
+  <!-- ==================== SCRIPT APPLICATIF ==================== -->
+  <script>
+    /**
+     * =========================================================================
+     * CONFIGURATION PRINCIPALE (Facilement modifiable)
+     * =========================================================================
+     * Pour figer définitivement la position des points sur les cartes projet,
+     * utilisez le mode "Calibrer les points", cliquez sur "Copier les coordonnées JS"
+     * et collez la propriété `mapPos` dans chaque point ci-dessous.
+     */
+    const CONFIG = {
+      maps: {
+        torrentiel: {
+          name: "Risque torrentiel — Satellite",
+          url: "https://raw.githubusercontent.com/sbrum05/sb/refs/heads/main/carto2%20risque%20torrentiel%20satellite.jpg"
+        },
+        lidar: {
+          name: "Relief LiDAR HD",
+          url: "https://raw.githubusercontent.com/sbrum05/sb/refs/heads/main/relief%20Lidar%20HD.jpg"
+        }
+      },
+      gpsCenter: [44.86810, 6.60251],
+      gpsInitialZoom: 18,
+      storageKey: "gis_photospheres_calibration_v1",
+      points: [
+        {
+          id: 1,
+          title: "Point 1 — Nord",
+          lat: 44.868375,
+          lng: 6.602600,
+          googlePhotosUrl: "https://photos.app.goo.gl/s48efiNZT88bb3gy5",
+          sphereUrl: "https://raw.githubusercontent.com/sbrum05/sb/refs/heads/main/sphere1.jpg",
+          expectedFilename: "sphere1.jpg",
+          mapPos: null // Sera calculé automatiquement selon la géométrie GPS ou restauré depuis localStorage
+        },
+        {
+          id: 2,
+          title: "Point 2 — Centre",
+          lat: 44.868099,
+          lng: 6.602617,
+          googlePhotosUrl: "https://photos.app.goo.gl/HoiJtX931LPAFGuDA",
+          sphereUrl: "https://raw.githubusercontent.com/sbrum05/sb/refs/heads/main/sphere2.jpg",
+          expectedFilename: "sphere2.jpg",
+          mapPos: null
+        },
+        {
+          id: 3,
+          title: "Point 3 — Sud-Ouest",
+          lat: 44.867834,
+          lng: 6.602324,
+          googlePhotosUrl: "https://photos.app.goo.gl/5Dq2K8QbefVmfoqR6",
+          sphereUrl: "https://raw.githubusercontent.com/sbrum05/sb/refs/heads/main/sphere3.jpg",
+          expectedFilename: "sphere3.jpg",
+          mapPos: null
+        }
+      ]
+    };
+
+    /**
+     * =========================================================================
+     * ÉTAT GLOBAL DE L'APPLICATION
+     * =========================================================================
+     */
+    const state = {
+      activeMode: "project", // "project" | "gps"
+      isCalibrating: false,
+      projectMap: null,
+      gpsMap: null,
+      overlayTorrentiel: null,
+      overlayLidar: null,
+      imgWidth: 1600,
+      imgHeight: 1000,
+      projectMarkers: {},
+      gpsMarkers: {},
+      gpsBaseLayers: {},
+      currentPointIndex: 0,
+      pannellumViewer: null,
+      localSphereUrls: {}, // Cache session des fichiers locaux chargés par l'utilisateur (id -> objectURL)
+      toastTimer: null
+    };
+
+    /**
+     * =========================================================================
+     * UTILITAIRES (Toast, Presse-papiers, Géométrie GPS)
+     * =========================================================================
+     */
+    function showToast(message, duration = 2800) {
+      const toast = document.getElementById("toast");
+      toast.textContent = message;
+      toast.classList.remove("opacity-0");
+      toast.classList.add("opacity-100");
+      if (state.toastTimer) clearTimeout(state.toastTimer);
+      state.toastTimer = setTimeout(() => {
+        toast.classList.remove("opacity-100");
+        toast.classList.add("opacity-0");
+      }, duration);
+    }
+
+    function copyTextToClipboard(text, successMsg) {
+      try {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+        showToast(successMsg || "Copié dans le presse-papiers !");
+      } catch (err) {
+        showToast("Impossible de copier automatiquement.");
+      }
+    }
+
+    /**
+     * Calcule les positions normalisées (xPct, yPct) par défaut sur l'image
+     * en préservant strictement le triangle GPS réel (facteur cos(44.868°)).
+     */
+    function computeDefaultNormalizedPositions() {
+      const cosLat = Math.cos((44.868 * Math.PI) / 180);
+      const lats = CONFIG.points.map((p) => p.lat);
+      const lngs = CONFIG.points.map((p) => p.lng);
+      const avgLat = lats.reduce((a, b) => a + b, 0) / lats.length;
+      const avgLng = lngs.reduce((a, b) => a + b, 0) / lngs.length;
+
+      // Coordonnées locales métriques relatives
+      const rel = CONFIG.points.map((p) => ({
+        id: p.id,
+        dx: (p.lng - avgLng) * cosLat,
+        dy: p.lat - avgLat
+      }));
+
+      const maxSpan = Math.max(
+        ...rel.map((r) => Math.abs(r.dx)),
+        ...rel.map((r) => Math.abs(r.dy)),
+        0.0001
+      );
+
+      // Étalement confortable au centre de l'image (~22% de la hauteur/largeur)
+      const spread = 0.14;
+      const result = {};
+      rel.forEach((r) => {
+        result[r.id] = {
+          xPct: Number((0.5 + (r.dx / maxSpan) * spread).toFixed(4)),
+          yPct: Number((0.5 + (r.dy / maxSpan) * spread).toFixed(4))
+        };
+      });
+      return result;
+    }
+
+    function loadSavedPositions() {
+      const defaults = computeDefaultNormalizedPositions();
+      let saved = {};
+      try {
+        const raw = localStorage.getItem(CONFIG.storageKey);
+        if (raw) saved = JSON.parse(raw);
+      } catch (e) {
+        saved = {};
+      }
+
+      CONFIG.points.forEach((pt) => {
+        if (saved[pt.id] && typeof saved[pt.id].xPct === "number" && typeof saved[pt.id].yPct === "number") {
+          pt.mapPos = saved[pt.id];
+        } else if (!pt.mapPos) {
+          pt.mapPos = defaults[pt.id];
+        }
+      });
+    }
+
+    function savePositionsToStorage() {
+      const payload = {};
+      CONFIG.points.forEach((pt) => {
+        payload[pt.id] = pt.mapPos;
+      });
+      try {
+        localStorage.setItem(CONFIG.storageKey, JSON.stringify(payload));
+      } catch (e) {
+        // Ignorer si le stockage local est indisponible
+      }
+    }
+
+    /**
+     * Crée une icône Leaflet circulaire numérotée et animée.
+     */
+    function createMarkerIcon(pointId, calibrating = false) {
+      return L.divIcon({
+        className: "custom-marker-wrapper",
+        html: `<div class="sphere-pin ${calibrating ? "calibrating" : ""}">${pointId}</div>`,
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
+        tooltipAnchor: [0, -20]
+      });
+    }
+
+    function createTooltipHtml(point) {
+      return `
+        <div class="font-semibold text-white">${point.title}</div>
+        <div class="font-mono text-[11px] text-cyan-300 mt-0.5">${point.lat.toFixed(6)}, ${point.lng.toFixed(6)}</div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * MODE A : CARTES PROJET (SUPERPOSITION L.CRS.Simple)
+     * =========================================================================
+     */
+    function loadImageDimensions(url) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve({ width: img.naturalWidth || 1600, height: img.naturalHeight || 1000, ok: true });
+        img.onerror = () => resolve({ width: 1600, height: 1000, ok: false });
+        img.src = url;
+      });
+    }
+
+    async function initProjectMap() {
+      const loader = document.getElementById("map-loader");
+
+      // Chargement préalable des dimensions naturelles des deux cartes
+      const [dim1, dim2] = await Promise.all([
+        loadImageDimensions(CONFIG.maps.torrentiel.url),
+        loadImageDimensions(CONFIG.maps.lidar.url)
+      ]);
+
+      state.imgWidth = dim1.ok ? dim1.width : dim2.width;
+      state.imgHeight = dim1.ok ? dim1.height : dim2.height;
+
+      const bounds = [
+        [0, 0],
+        [state.imgHeight, state.imgWidth]
+      ];
+
+      state.projectMap = L.map("map-project", {
+        crs: L.CRS.Simple,
+        minZoom: -3,
+        maxZoom: 4,
+        zoomSnap: 0.25,
+        zoomDelta: 0.5,
+        attributionControl: false
+      });
+
+      // Superposition exacte sur les mêmes bornes
+      state.overlayTorrentiel = L.imageOverlay(CONFIG.maps.torrentiel.url, bounds, {
+        opacity: 1,
+        interactive: false
+      }).addTo(state.projectMap);
+
+      state.overlayLidar = L.imageOverlay(CONFIG.maps.lidar.url, bounds, {
+        opacity: 0,
+        interactive: false
+      }).addTo(state.projectMap);
+
+      state.projectMap.fitBounds(bounds, { padding: [20, 20] });
+
+      // Ajout des 3 marqueurs
+      CONFIG.points.forEach((pt, idx) => {
+        const latLng = [pt.mapPos.yPct * state.imgHeight, pt.mapPos.xPct * state.imgWidth];
+        const marker = L.marker(latLng, {
+          icon: createMarkerIcon(pt.id, false),
+          draggable: false
+        }).addTo(state.projectMap);
+
+        marker.bindTooltip(createTooltipHtml(pt), {
+          direction: "top",
+          className: "gis-tooltip",
+          opacity: 1
+        });
+
+        marker.on("click", () => {
+          if (!state.isCalibrating) {
+            openSphereModal(idx);
+          }
+        });
+
+        marker.on("dragend", (e) => {
+          const pos = e.target.getLatLng();
+          const xPct = Math.max(0, Math.min(1, pos.lng / state.imgWidth));
+          const yPct = Math.max(0, Math.min(1, pos.lat / state.imgHeight));
+          pt.mapPos = {
+            xPct: Number(xPct.toFixed(4)),
+            yPct: Number(yPct.toFixed(4))
+          };
+          savePositionsToStorage();
+          showToast(`${pt.title} repositionné (${(xPct * 100).toFixed(1)}%, ${(yPct * 100).toFixed(1)}%)`);
+        });
+
+        state.projectMarkers[pt.id] = marker;
+      });
+
+      loader.classList.add("hidden");
+    }
+
+    /**
+     * Gestion de l'opacité et des boutons rapides (Mode A)
+     */
+    function setLidarOpacity(percent) {
+      const p = Math.max(0, Math.min(100, Number(percent)));
+      const slider = document.getElementById("slider-opacity");
+      const label = document.getElementById("opacity-value");
+      slider.value = p;
+      label.textContent = `${p}%`;
+
+      if (state.overlayLidar && state.overlayTorrentiel) {
+        state.overlayTorrentiel.setOpacity(p === 100 ? 0 : 1);
+        state.overlayLidar.setOpacity(p / 100);
+      }
+
+      // Mise en surbrillance du bouton préréglé actif
+      const btnT = document.getElementById("btn-layer-torrentiel");
+      const btnB = document.getElementById("btn-layer-blend");
+      const btnL = document.getElementById("btn-layer-lidar");
+
+      [btnT, btnB, btnL].forEach((b) => {
+        b.className = "layer-preset-btn px-2 py-2 rounded-xl text-[11px] font-semibold border transition text-center bg-slate-800/70 border-slate-700 text-slate-300 hover:border-slate-500";
+      });
+
+      if (p === 0) {
+        btnT.className = "layer-preset-btn px-2 py-2 rounded-xl text-[11px] font-semibold border transition text-center bg-amber-500/20 border-amber-400/70 text-amber-200";
+      } else if (p === 100) {
+        btnL.className = "layer-preset-btn px-2 py-2 rounded-xl text-[11px] font-semibold border transition text-center bg-cyan-500/20 border-cyan-400/70 text-cyan-200";
+      } else {
+        btnB.className = "layer-preset-btn px-2 py-2 rounded-xl text-[11px] font-semibold border transition text-center bg-indigo-500/25 border-indigo-400/70 text-indigo-200";
+      }
+    }
+
+    /**
+     * Mode Calibration (Mode A)
+     */
+    function setCalibrationMode(active) {
+      state.isCalibrating = active;
+      const banner = document.getElementById("calibration-banner");
+      const btn = document.getElementById("btn-toggle-calibration");
+
+      if (active) {
+        banner.classList.remove("hidden");
+        btn.classList.add("border-cyan-400", "bg-cyan-500/20", "text-cyan-200");
+        showToast("Mode calibration activé : déplacez les marqueurs 1, 2, 3.");
+      } else {
+        banner.classList.add("hidden");
+        btn.classList.remove("border-cyan-400", "bg-cyan-500/20", "text-cyan-200");
+      }
+
+      CONFIG.points.forEach((pt) => {
+        const marker = state.projectMarkers[pt.id];
+        if (!marker) return;
+        marker.setIcon(createMarkerIcon(pt.id, active));
+        if (active) {
+          marker.dragging.enable();
+        } else {
+          marker.dragging.disable();
+        }
+      });
+
+      setTimeout(() => {
+        if (state.projectMap) state.projectMap.invalidateSize();
+      }, 60);
+    }
+
+    function resetCalibration() {
+      try {
+        localStorage.removeItem(CONFIG.storageKey);
+      } catch (e) {}
+      const defaults = computeDefaultNormalizedPositions();
+      CONFIG.points.forEach((pt) => {
+        pt.mapPos = defaults[pt.id];
+        const marker = state.projectMarkers[pt.id];
+        if (marker) {
+          marker.setLatLng([pt.mapPos.yPct * state.imgHeight, pt.mapPos.xPct * state.imgWidth]);
+        }
+      });
+      showToast("Positions réinitialisées selon le triangle GPS initial.");
+    }
+
+    function copyCalibrationSnippet() {
+      const snippet = CONFIG.points.map(
+        (pt) => `// ${pt.title}\nmapPos: { xPct: ${pt.mapPos.xPct}, yPct: ${pt.mapPos.yPct} }`
+      ).join("\n\n");
+      copyTextToClipboard(snippet, "Coordonnées JS copiées ! Collez-les dans CONFIG.points.");
+    }
+
+    /**
+     * =========================================================================
+     * MODE B : CARTE GPS RÉELLE (WGS84)
+     * =========================================================================
+     */
+    function initGpsMap() {
+      if (state.gpsMap) return;
+
+      state.gpsMap = L.map("map-gps", {
+        center: CONFIG.gpsCenter,
+        zoom: CONFIG.gpsInitialZoom,
+        maxZoom: 20
+      });
+
+      const esriSat = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        {
+          maxZoom: 19,
+          attribution: "Tiles &copy; Esri"
+        }
+      );
+
+      const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap"
+      });
+
+      state.gpsBaseLayers = { satellite: esriSat, osm: osm };
+      esriSat.addTo(state.gpsMap);
+
+      L.control.scale({ imperial: false, position: "bottomleft" }).addTo(state.gpsMap);
+
+      // Affichage temps réel des coordonnées du curseur
+      state.gpsMap.on("mousemove", (e) => {
+        const el = document.getElementById("gps-cursor-coords");
+        if (el) {
+          el.textContent = `${e.latlng.lat.toFixed(6)}, ${e.latlng.lng.toFixed(6)}`;
+        }
+      });
+
+      // Ajout des 3 marqueurs aux coordonnées WGS84 exactes
+      CONFIG.points.forEach((pt, idx) => {
+        const marker = L.marker([pt.lat, pt.lng], {
+          icon: createMarkerIcon(pt.id, false)
+        }).addTo(state.gpsMap);
+
+        marker.bindTooltip(createTooltipHtml(pt), {
+          direction: "top",
+          className: "gis-tooltip",
+          opacity: 1
+        });
+
+        marker.on("click", () => openSphereModal(idx));
+        state.gpsMarkers[pt.id] = marker;
+      });
+    }
+
+    function switchGpsBaseLayer(type) {
+      if (!state.gpsMap) return;
+      const btnSat = document.getElementById("btn-gps-satellite");
+      const btnOsm = document.getElementById("btn-gps-osm");
+
+      if (type === "satellite") {
+        state.gpsMap.removeLayer(state.gpsBaseLayers.osm);
+        state.gpsBaseLayers.satellite.addTo(state.gpsMap);
+        btnSat.className = "px-3 py-2 rounded-xl text-xs font-semibold border transition bg-cyan-500/20 border-cyan-400 text-cyan-200";
+        btnOsm.className = "px-3 py-2 rounded-xl text-xs font-semibold border transition bg-slate-800/70 border-slate-700 text-slate-300 hover:border-slate-500";
+      } else {
+        state.gpsMap.removeLayer(state.gpsBaseLayers.satellite);
+        state.gpsBaseLayers.osm.addTo(state.gpsMap);
+        btnOsm.className = "px-3 py-2 rounded-xl text-xs font-semibold border transition bg-cyan-500/20 border-cyan-400 text-cyan-200";
+        btnSat.className = "px-3 py-2 rounded-xl text-xs font-semibold border transition bg-slate-800/70 border-slate-700 text-slate-300 hover:border-slate-500";
+      }
+    }
+
+    /**
+     * =========================================================================
+     * BASCULE ENTRE MODE A ET MODE B
+     * =========================================================================
+     */
+    function switchMapMode(mode) {
+      state.activeMode = mode;
+      const mapProjectEl = document.getElementById("map-project");
+      const mapGpsEl = document.getElementById("map-gps");
+      const ctrlProject = document.getElementById("controls-project");
+      const ctrlGps = document.getElementById("controls-gps");
+      const btnProject = document.getElementById("btn-mode-project");
+      const btnGps = document.getElementById("btn-mode-gps");
+
+      if (mode === "project") {
+        mapProjectEl.classList.remove("hidden");
+        mapGpsEl.classList.add("hidden");
+        ctrlProject.classList.remove("hidden");
+        ctrlGps.classList.add("hidden");
+        ctrlGps.classList.remove("flex");
+
+        btnProject.className = "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-cyan-500 text-slate-950 shadow";
+        btnGps.className = "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-slate-300 hover:text-white";
+
+        setTimeout(() => {
+          if (state.projectMap) state.projectMap.invalidateSize();
+        }, 50);
+      } else {
+        if (state.isCalibrating) setCalibrationMode(false);
+        mapProjectEl.classList.add("hidden");
+        mapGpsEl.classList.remove("hidden");
+        ctrlProject.classList.add("hidden");
+        ctrlGps.classList.remove("hidden");
+        ctrlGps.classList.add("flex");
+
+        btnGps.className = "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-cyan-500 text-slate-950 shadow";
+        btnProject.className = "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-slate-300 hover:text-white";
+
+        initGpsMap();
+        setTimeout(() => {
+          if (state.gpsMap) state.gpsMap.invalidateSize();
+        }, 50);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * LISTE LATÉRALE DES POINTS
+     * =========================================================================
+     */
+    function renderSidebarPoints() {
+      const container = document.getElementById("points-list");
+      container.innerHTML = "";
+
+      CONFIG.points.forEach((pt, idx) => {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className =
+          "w-full text-left p-2.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/50 transition flex items-center gap-3 group";
+
+        card.innerHTML = `
+          <span class="w-7 h-7 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 text-slate-950 font-bold text-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+            ${pt.id}
+          </span>
+          <div class="min-w-0 flex-1">
+            <div class="text-xs font-semibold text-slate-100 truncate">${pt.title}</div>
+            <div class="text-[10px] font-mono text-slate-400 truncate">${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}</div>
+          </div>
+          <svg class="w-4 h-4 text-slate-500 group-hover:text-amber-400 shrink-0 transition" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        `;
+
+        card.addEventListener("click", () => {
+          // Fermer le panneau sur mobile si ouvert
+          const sidebar = document.getElementById("sidebar-panel");
+          sidebar.classList.add("translate-x-[120%]");
+          openSphereModal(idx);
+        });
+
+        container.appendChild(card);
+      });
+    }
+
+    /**
+     * =========================================================================
+     * VISIONNEUSE 360° PANNELLUM + FALLBACK INTELLIGENT
+     * =========================================================================
+     */
+    function destroyPannellum() {
+      if (state.pannellumViewer) {
+        try {
+          state.pannellumViewer.destroy();
+        } catch (e) {}
+        state.pannellumViewer = null;
+      }
+      const container = document.getElementById("pannellum-container");
+      container.innerHTML = "";
+    }
+
+    function checkImageAvailable(url) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => resolve(true);
+        img.onerror = () => resolve(false);
+        img.src = url;
+      });
+    }
+
+    function launchPannellum(imageUrl, point) {
+      destroyPannellum();
+
+      const container = document.getElementById("pannellum-container");
+      const loading = document.getElementById("sphere-loading");
+      const fallback = document.getElementById("sphere-fallback");
+      const footer = document.getElementById("modal-footer");
+
+      loading.classList.add("hidden");
+      fallback.classList.add("hidden");
+      container.classList.remove("hidden");
+      footer.classList.remove("hidden");
+
+      try {
+        state.pannellumViewer = pannellum.viewer("pannellum-container", {
+          type: "equirectangular",
+          panorama: imageUrl,
+          autoLoad: true,
+          compass: true,
+          showFullscreenCtrl: true,
+          hfov: 100,
+          minHfov: 50,
+          maxHfov: 120,
+          strings: {
+            loadButtonLabel: "Charger la vue 360°",
+            loadingLabel: "Chargement 360°…",
+            bylineLabel: point.title
+          }
+        });
+      } catch (err) {
+        showFallbackUI(point);
+      }
+    }
+
+    function showFallbackUI(point) {
+      destroyPannellum();
+      document.getElementById("sphere-loading").classList.add("hidden");
+      document.getElementById("pannellum-container").classList.add("hidden");
+      document.getElementById("modal-footer").classList.add("hidden");
+      document.getElementById("sphere-fallback").classList.remove("hidden");
+      document.getElementById("fallback-google-link").href = point.googlePhotosUrl;
+      document.getElementById("expected-filename").textContent = point.expectedFilename;
+    }
+
+    async function openSphereModal(pointIndex) {
+      state.currentPointIndex = pointIndex;
+      const point = CONFIG.points[pointIndex];
+
+      // Mise à jour en-tête et liens
+      document.getElementById("modal-point-badge").textContent = point.id;
+      document.getElementById("modal-point-title").textContent = point.title;
+      document.getElementById("modal-point-coords").textContent = `${point.lat.toFixed(6)}, ${point.lng.toFixed(6)}`;
+      document.getElementById("footer-google-link").href = point.googlePhotosUrl;
+      document.getElementById("fallback-google-link").href = point.googlePhotosUrl;
+      document.getElementById("expected-filename").textContent = point.expectedFilename;
+
+      // Ouverture de la modale
+      const modal = document.getElementById("sphere-modal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+
+      // État de chargement initial
+      destroyPannellum();
+      document.getElementById("sphere-loading").classList.remove("hidden");
+      document.getElementById("sphere-fallback").classList.add("hidden");
+      document.getElementById("pannellum-container").classList.add("hidden");
+      document.getElementById("modal-footer").classList.add("hidden");
+
+      // 1. Si l'utilisateur a déjà chargé un fichier local pour ce point durant la session
+      if (state.localSphereUrls[point.id]) {
+        launchPannellum(state.localSphereUrls[point.id], point);
+        return;
+      }
+
+      // 2. Sinon, tentative de vérification de sphereUrl sur GitHub
+      const available = await checkImageAvailable(point.sphereUrl);
+      // Vérifier que la modale est toujours ouverte sur le même point
+      if (modal.classList.contains("hidden") || state.currentPointIndex !== pointIndex) return;
+
+      if (available) {
+        launchPannellum(point.sphereUrl, point);
+      } else {
+        showFallbackUI(point);
+      }
+    }
+
+    function closeSphereModal() {
+      destroyPannellum();
+      const modal = document.getElementById("sphere-modal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    function handleLocalSphereFile(file) {
+      if (!file || !file.type.startsWith("image/")) {
+        showToast("Veuillez sélectionner un fichier image (.jpg / .png).");
+        return;
+      }
+      const point = CONFIG.points[state.currentPointIndex];
+      if (state.localSphereUrls[point.id]) {
+        URL.revokeObjectURL(state.localSphereUrls[point.id]);
+      }
+      const objectUrl = URL.createObjectURL(file);
+      state.localSphereUrls[point.id] = objectUrl;
+      launchPannellum(objectUrl, point);
+      showToast(`Photosphère locale chargée pour ${point.title}`);
+    }
+
+    /**
+     * =========================================================================
+     * INITIALISATION DES ÉVÉNEMENTS
+     * =========================================================================
+     */
+    function bindEvents() {
+      // Bascule Mode A / Mode B
+      document.getElementById("btn-mode-project").addEventListener("click", () => switchMapMode("project"));
+      document.getElementById("btn-mode-gps").addEventListener("click", () => switchMapMode("gps"));
+
+      // Boutons rapides Mode A
+      document.getElementById("btn-layer-torrentiel").addEventListener("click", () => setLidarOpacity(0));
+      document.getElementById("btn-layer-blend").addEventListener("click", () => setLidarOpacity(50));
+      document.getElementById("btn-layer-lidar").addEventListener("click", () => setLidarOpacity(100));
+
+      // Curseur d'opacité
+      document.getElementById("slider-opacity").addEventListener("input", (e) => setLidarOpacity(e.target.value));
+
+      // Recentrage Mode A & Mode B
+      document.getElementById("btn-fit-project").addEventListener("click", () => {
+        if (state.projectMap) {
+          state.projectMap.fitBounds([[0, 0], [state.imgHeight, state.imgWidth]], { padding: [20, 20] });
+        }
+      });
+      document.getElementById("btn-fit-gps").addEventListener("click", () => {
+        if (state.gpsMap) {
+          state.gpsMap.setView(CONFIG.gpsCenter, CONFIG.gpsInitialZoom);
+        }
+      });
+
+      // Fonds GPS
+      document.getElementById("btn-gps-satellite").addEventListener("click", () => switchGpsBaseLayer("satellite"));
+      document.getElementById("btn-gps-osm").addEventListener("click", () => switchGpsBaseLayer("osm"));
+
+      // Calibration
+      document.getElementById("btn-toggle-calibration").addEventListener("click", () => {
+        setCalibrationMode(!state.isCalibrating);
+      });
+      document.getElementById("btn-exit-calibration").addEventListener("click", () => setCalibrationMode(false));
+      document.getElementById("btn-reset-calibration").addEventListener("click", resetCalibration);
+      document.getElementById("btn-copy-calibration").addEventListener("click", copyCalibrationSnippet);
+
+      // Panneau latéral mobile
+      document.getElementById("btn-toggle-sidebar").addEventListener("click", () => {
+        document.getElementById("sidebar-panel").classList.toggle("translate-x-[120%]");
+      });
+
+      // Modale 360°
+      document.getElementById("btn-close-modal").addEventListener("click", closeSphereModal);
+      document.getElementById("btn-prev-point").addEventListener("click", () => {
+        const nextIdx = (state.currentPointIndex - 1 + CONFIG.points.length) % CONFIG.points.length;
+        openSphereModal(nextIdx);
+      });
+      document.getElementById("btn-next-point").addEventListener("click", () => {
+        const nextIdx = (state.currentPointIndex + 1) % CONFIG.points.length;
+        openSphereModal(nextIdx);
+      });
+      document.getElementById("btn-copy-coords").addEventListener("click", () => {
+        const pt = CONFIG.points[state.currentPointIndex];
+        copyTextToClipboard(`${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}`, "Coordonnées GPS copiées !");
+      });
+
+      // Fermeture modale au clic extérieur ou Échap
+      document.getElementById("sphere-modal").addEventListener("click", (e) => {
+        if (e.target.id === "sphere-modal") closeSphereModal();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !document.getElementById("sphere-modal").classList.contains("hidden")) {
+          closeSphereModal();
+        }
+      });
+
+      // Chargement local (clic + glisser-déposer)
+      const fileInput = document.getElementById("local-sphere-input");
+      fileInput.addEventListener("change", (e) => {
+        if (e.target.files && e.target.files[0]) {
+          handleLocalSphereFile(e.target.files[0]);
+          e.target.value = "";
+        }
+      });
+      document.getElementById("btn-change-local-file").addEventListener("click", () => fileInput.click());
+
+      const dropZone = document.getElementById("drop-zone");
+      ["dragenter", "dragover"].forEach((evt) => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropZone.classList.add("border-cyan-400", "bg-slate-800/90");
+        });
+      });
+      ["dragleave", "drop"].forEach((evt) => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropZone.classList.remove("border-cyan-400", "bg-slate-800/90");
+        });
+      });
+      dropZone.addEventListener("drop", (e) => {
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+          handleLocalSphereFile(e.dataTransfer.files[0]);
+        }
+      });
+
+      // Redimensionnement fenêtre
+      window.addEventListener("resize", () => {
+        if (state.projectMap) state.projectMap.invalidateSize();
+        if (state.gpsMap) state.gpsMap.invalidateSize();
+      });
+    }
+
+    /**
+     * Point d'entrée au chargement de la page
+     */
+    window.addEventListener("DOMContentLoaded", () => {
+      loadSavedPositions();
+      renderSidebarPoints();
+      bindEvents();
+      initProjectMap();
+    });
+  </script>
+</body>
+</html>
